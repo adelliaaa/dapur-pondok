@@ -75,7 +75,7 @@ const views={
    <div class="line"><b>${rp(d.cost)}</b><span class="meta">${d.cost>S.budget?'Lebih '+rp(d.cost-S.budget):'Sisa '+rp(S.budget-d.cost)}</span></div>
    <div class="meter"><i class="${d.cost>S.budget?'over':''}" style="width:${Math.min(100,d.cost/S.budget*100)}%"></i></div>
    <p class="meta">Protein sekitar ${Math.round(d.him)} g untuk dia, ${Math.round(d.her)} g untuk kamu. Sudah termasuk nasi.</p></div>
-   ${SLOTS.map(([s,label])=>{const r=rec(day[s]);return `<div class="row">${r?pic(r):''}<button class="grow" style="text-align:left" ${r?`data-open="${r.id}"`:''}><span class="meta">${label}</span><h3>${r?esc(r.name):'Belum ada'}</h3></button><button class="pill" data-swap="${i}:${s}">Ganti</button></div>`}).join('')}</div>`}).join('')}`,
+   ${SLOTS.map(([s,label])=>{const r=rec(day[s]);return `<div class="row">${r?pic(r):''}<button class="grow" style="text-align:left" ${r?`data-open="${r.id}"`:''}><span class="meta">${label}</span><h3>${r?esc(r.name):'Belum ada'}</h3></button><button class="pill" data-swap="${i}:${s}">${r?'Ganti':'Pilih'}</button>${r?`<button class="x" data-remove="${i}:${s}" aria-label="Hapus ${esc(r.name)}">×</button>`:''}</div>`}).join('')}</div>`}).join('')}${S.plan.length?'<button class="big alt" data-act="clearPlan">Hapus semua rencana</button>':''}`,
  shop:()=>{if(!S.plan.length)return `<h1>Daftar belanja</h1><p class="sub">Buat rencana makan dulu, nanti semua belanjaan muncul di sini.</p><button class="big" data-tab="plan">Buka rencana</button>`;
   const t={};let sum=0;S.plan.forEach(day=>{const d=dayInfo(day);sum+=d.cost;for(const k in d.total)t[k]=(t[k]||0)+d.total[k]});
   const qty=(k,q)=>ING[k][2]==='pc'?Math.ceil(q)+' buah':q>=1000?(q/1000).toFixed(1)+' kg':Math.ceil(q/5)*5+' g';
@@ -83,7 +83,7 @@ const views={
   ${['Protein','Vegetables','Spices','Pantry'].map(g=>{const ks=Object.keys(t).filter(k=>ING[k][1]===g);return ks.length?`<h2>${g==='Pantry'?'Stok dapur (cek di rumah dulu)':LABEL[g]||g}</h2><div class="panel">${ks.map(k=>`<label class="check"><input type="checkbox" data-bought="${k}" ${S.bought[k]?'checked':''}><span>${ING[k][0]}</span><span class="meta">${qty(k,t[k])}, ${rp(costOf({[k]:t[k]}))}</span></label>`).join('')}</div>`:''}).join('')}
   <button class="big alt" data-act="copy">Salin daftar</button>`},
  saved:()=>{const today=S.plan[0];const list=S.saved.map(rec).filter(Boolean);return `<h1>Kotak resep</h1>
-  ${today?`<h2>Resep hari ini</h2><div class="panel">${SLOTS.map(([s,l])=>{const r=rec(today[s]);return r?`<button class="row" data-open="${r.id}">${pic(r)}<span class="grow"><span class="meta">${l}</span><h3>${esc(r.name)}</h3></span></button>`:''}).join('')}</div>`:''}
+  ${today?`<h2>Resep hari ini</h2><div class="panel">${SLOTS.map(([s,l])=>{const r=rec(today[s]);return r?`<div class="row">${pic(r)}<button class="grow" style="text-align:left" data-open="${r.id}"><span class="meta">${l}</span><h3>${esc(r.name)}</h3></button><button class="x" data-remove="0:${s}" aria-label="Hapus ${esc(r.name)}">×</button></div>`:''}).join('')}</div><button class="big alt" data-act="clearToday">Kosongkan hari ini</button>`:''}
   <h2>Tersimpan</h2>${list.length?`<div class="grid">${list.map(card).join('')}</div>`:'<p class="sub">Buka masakan lalu ketuk hati untuk menyimpannya di sini.</p>'}
   <h2>Pengaturan</h2><button class="big alt" data-act="settings">Anggaran, harga, dan kunci API</button>`}
 };
@@ -166,7 +166,11 @@ function settings(){sheet(`<h1 style="padding-top:80px">Pengaturan</h1><h2>Angga
 let tm;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tm);tm=setTimeout(()=>t.classList.remove('on'),2600)}
 const copy=(text,msg)=>navigator.clipboard.writeText(text).then(()=>toast(msg),()=>toast('Browser tidak mengizinkan menyalin'));
 
-const acts={close,settings,import:importDish,
+/* drop the plan once no day has a meal left, so the shopping list empties too */
+function tidy(){if(!S.plan.some(d=>Object.keys(d).length))S.plan=[];save('plan',S.plan)}
+const acts={clearToday:()=>{S.plan[0]={};tidy();render();toast('Resep hari ini dikosongkan')},
+ clearPlan:()=>{if(!confirm('Hapus semua rencana makan?'))return;S.plan=[];S.bought={};save('plan',S.plan);save('bought',{});render();toast('Rencana dihapus')},
+ close,settings,import:importDish,
  make:()=>{makePlan(S.days);render(true);toast('Rencana makan sudah jadi')},
  save:()=>{const on=S.saved.includes(openId);S.saved=on?S.saved.filter(x=>x!==openId):[...S.saved,openId];save('saved',S.saved);detail(openId);render();toast(on?'Dihapus':'Disimpan ke kotak resep')},
  today:()=>{const r=rec(openId);if(!S.plan.length)S.plan=[{}];const d=S.plan[0];
@@ -184,8 +188,9 @@ document.addEventListener('click',e=>{if(e.target.id==='scrim')return close();co
  else if(d.keysave){const k=$('#key').value.trim();if(!k)return toast('Tempel kunci API dulu');S.key=k;save('key',k);generate(d.keysave)}
  else if(d.open){people=2;detail(d.open)}
  else if(d.f){S.f=d.f;render()}
- else if(d.days){S.days=+d.days;save('days',S.days);makePlan(S.days);render()}
+ else if(d.days){S.days=+d.days;save('days',S.days);render()}
  else if(d.people){people=Math.min(10,Math.max(1,people+ +d.people));detail(openId)}
+ else if(d.remove){const[i,s]=d.remove.split(':');delete S.plan[i][s];tidy();render();toast('Dihapus dari rencana')}
  else if(d.swap)pick(...d.swap.split(':'));
  else if(d.pick){const[i,s,id]=d.pick.split(':');S.plan[i][s]=id;save('plan',S.plan);close();render()}
  else if(d.act)acts[d.act]()});

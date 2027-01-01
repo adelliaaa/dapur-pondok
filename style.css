@@ -68,3 +68,4 @@ ol{padding-left:22px}ol li{padding:9px 0}
 .sort{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-size:15px;color:var(--soft);margin-bottom:8px}
 .sort select{font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:6px 10px}
 .count{margin:0 4px 8px}.row .pic{width:76px}.panel .row .pic{align-self:center}.go{font-size:24px;color:var(--soft)}
+.x{width:34px;height:34px;flex:none;border-radius:50%;background:#f1eff6;color:var(--soft);font-size:21px;line-height:1}
