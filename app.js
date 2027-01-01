@@ -2,8 +2,9 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('dp_'+k))??d}catch(e){return d}};
 const save=(k,v)=>{try{localStorage.setItem('dp_'+k,JSON.stringify(v));return true}catch(e){toast('Phone storage is full. This was not saved.');return false}};
-const S={tab:'search',q:'',f:'All',saved:load('saved',[]),plan:load('plan',[]),days:load('days',1),boost:load('boost',true),
- budget:load('budget',100000),prices:load('prices',{}),bought:load('bought',{}),mine:load('mine',[]),photos:load('photos',{}),web:load('web',{})};
+const S={tab:'search',q:'',f:'All',sort:load('sort','default'),saved:load('saved',[]),plan:load('plan',[]),days:load('days',1),boost:load('boost',true),
+ budget:load('budget',100000),prices:load('prices',{}),bought:load('bought',{}),mine:load('mine',[]),photos:load('photos',{}),extra:load('extra',{}),key:load('key',''),busy:''};
+Object.assign(ING,S.extra);
 const all=()=>R.concat(S.mine);
 const rec=id=>all().find(r=>r.id===id);
 const rp=n=>'Rp'+(Math.round(n/500)*500).toLocaleString('id-ID');
@@ -38,33 +39,32 @@ function makePlan(n){const plan=[],used={};
   Object.values(best).forEach(id=>used[id]=(used[id]||0)+1);plan.push(best)}
  S.plan=plan;S.bought={};save('plan',plan);save('bought',{})}
 
-/* photos: yours first, else the Wikipedia article picture */
-function pic(r,cls=''){const src=S.photos[r.id]||S.web[r.id];
- return `<span class="pic ${cls}" data-pic="${r.id}"><b>${esc(r.name)}</b>${src?`<img src="${esc(src)}" alt="${esc(r.name)}" onerror="this.remove()">`:''}</span>`}
-const asked=new Set();
-async function fetchPhoto(r){if(S.photos[r.id]||S.web[r.id]||asked.has(r.id)||!r.w)return;asked.add(r.id);
- for(const t of r.w){const[lang,...title]=t.split(':');try{
-  const j=await(await fetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&prop=pageimages&pithumbsize=600&titles=${encodeURIComponent(title.join(':'))}`)).json();
-  const u=Object.values(j.query.pages)[0].thumbnail?.source;
-  if(u){S.web[r.id]=u;save('web',S.web);document.querySelectorAll(`[data-pic="${r.id}"]`).forEach(e=>{if(!e.querySelector('img'))e.insertAdjacentHTML('beforeend',`<img src="${esc(u)}" alt="${esc(r.name)}">`)});return}
- }catch(e){asked.delete(r.id);return}}}
-const photos=()=>document.querySelectorAll('[data-pic]').forEach(e=>fetchPhoto(rec(e.dataset.pic)));
+/* pictures: your own photo first, else a drawing made from the ingredients */
+function pic(r,cls=''){return `<span class="pic ${cls}">${S.photos[r.id]?`<img src="${esc(S.photos[r.id])}" alt="${esc(r.name)}">`:art(r)}</span>`}
 
+/* every other dish: names to browse, recipes written on request */
+const MENU='Rawon,Sate ayam,Sop buntut,Soto Bandung,Soto Betawi,Gulai ayam,Ayam penyet,Ayam rica-rica,Ayam betutu,Dendeng balado,Empal gepuk,Iga bakar,Bakso,Mie goreng,Mie kocok,Bubur ayam,Nasi uduk,Nasi kuning,Nasi liwet,Nasi tutug oncom,Ikan bakar,Ikan asam manis,Pindang ikan,Cumi saus padang,Tahu gejrot,Tahu sumedang,Batagor,Siomay,Pempek,Lumpia,Risoles,Cireng,Cilok,Combro,Pisang goreng,Klepon,Serabi,Surabi oncom,Es cendol,Kolak pisang,Pecel,Rujak,Tumis tauge,Tumis buncis,Sayur daun singkong,Plecing kangkung,Sambal goreng kentang,Coto Makassar,Papeda,Ayam woku,Rica-rica tuna,Laksa Bogor,Ketoprak,Lontong sayur'.split(',');
 function card(r){const a=amounts(r);return `<button class="dish" data-open="${r.id}">${pic(r)}<h3>${esc(r.name)}</h3><p>${r.mins} min, ${rp(costOf(a))}<br>${Math.round(protOf(a)/2)} g protein per person</p></button>`}
-function results(){const q=S.q.trim().toLowerCase();
+function row(r){const a=amounts(r);return `<button class="row" data-open="${r.id}">${pic(r)}<span class="grow"><h3>${esc(r.name)}</h3><span class="meta">${r.mins} min, ${rp(costOf(a))}<br>${Math.round(protOf(a)/2)} g protein per person</span></span><span class="go" aria-hidden="true">›</span></button>`}
+const SORTS={default:'Recommended',cheap:'Cheapest',protein:'Most protein',quick:'Quickest'};
+const by={cheap:r=>costOf(amounts(r)),protein:r=>-protOf(amounts(r)),quick:r=>r.mins};
+function results(){const q=S.q.trim().toLowerCase();const words=q.split(/\s+/);
  const list=all().filter(r=>{const text=(r.name+' '+r.en+' '+Object.keys(r.ing).map(k=>ING[k][0]).join(' ')).toLowerCase();
   const f=S.f==='All'||(S.f==='Protein'&&r.type==='p')||(S.f==='Vegetables'&&r.type==='v')||(S.f==='Snacks'&&r.type==='s')||(S.f==='Breakfast'&&r.tags.includes('b'))||r.tags.includes(S.f);
-  return f&&q.split(/\s+/).every(w=>text.includes(w))});
- const help=q?`<div class="panel" style="margin-top:18px;padding:16px"><h3>${list.length?'Looking for another dish?':'“'+esc(S.q)+'” is not in your kitchen yet'}</h3>
-  <p class="sub">Find it on Cookpad, or get it from Claude and add it to this app.</p>
-  <a class="big alt" target="_blank" rel="noopener" href="https://cookpad.com/id/cari/${encodeURIComponent(S.q)}">Search on Cookpad</a>
-  <button class="big" data-act="add">Add this dish</button></div>`:'';
- return (list.length?`<div class="grid">${list.map(card).join('')}</div>`:'')+help}
+  return f&&words.every(w=>text.includes(w))});
+ if(by[S.sort])list.sort((a,b)=>by[S.sort](a)-by[S.sort](b));
+ const have=new Set(all().map(r=>r.name.toLowerCase()));
+ const more=S.f==='All'?MENU.filter(n=>!have.has(n.toLowerCase())&&words.every(w=>n.toLowerCase().includes(w))):[];
+ const own=q&&!have.has(q)&&!more.some(n=>n.toLowerCase()===q)?[S.q.trim()]:[];
+ const rows=[...own,...more];
+ return (list.length?`<p class="meta count">${list.length} recipe${list.length>1?'s':''}</p><div class="panel">${list.map(row).join('')}</div>`:'')+
+  (rows.length?`<h2>${q?'Make a new recipe':'More Indonesian dishes'}</h2><div class="panel">${rows.map(n=>`<div class="row line"><h3>${esc(n)}</h3><button class="pill" data-make="${esc(n)}">Get recipe</button></div>`).join('')}</div>`:'')}
 
 const views={
  search:()=>`<h1>What are we cooking?</h1><p class="sub">Halal Indonesian food for two, priced for Bandung.</p>
   <input id="q" class="field glass" type="search" placeholder="Bakwan, ayam, tempe…" value="${esc(S.q)}" aria-label="Search food">
   <div class="chips">${['All','Protein','Vegetables','Snacks','Breakfast','Sundanese'].map(f=>`<button class="glass" data-f="${f}" aria-pressed="${S.f===f}">${f}</button>`).join('')}</div>
+  <label class="sort">Sort by <select id="sort">${Object.entries(SORTS).map(([k,v])=>`<option value="${k}" ${S.sort===k?'selected':''}>${v}</option>`).join('')}</select></label>
   <div id="res">${results()}</div>`,
  plan:()=>`<h1>Your meal plan</h1><p class="sub">${rp(S.budget)} a day for two.</p>
   <div class="seg glass">${[1,3,7].map(n=>`<button data-days="${n}" aria-pressed="${S.days===n}">${n===1?'1 day':n+' days'}</button>`).join('')}</div>
@@ -84,7 +84,7 @@ const views={
  saved:()=>{const today=S.plan[0];const list=S.saved.map(rec).filter(Boolean);return `<h1>Your recipe box</h1>
   ${today?`<h2>Today’s recipes</h2><div class="panel">${SLOTS.map(([s,l])=>{const r=rec(today[s]);return r?`<button class="row" data-open="${r.id}">${pic(r)}<span class="grow"><span class="meta">${l}</span><h3>${esc(r.name)}</h3></span></button>`:''}).join('')}</div>`:''}
   <h2>Saved</h2>${list.length?`<div class="grid">${list.map(card).join('')}</div>`:'<p class="sub">Open a dish and tap the heart to keep it here.</p>'}
-  <h2>Settings</h2><button class="big alt" data-act="settings">Budget and prices</button>`}
+  <h2>Settings</h2><button class="big alt" data-act="settings">Budget, prices and recipe key</button>`}
 };
 const ICONS={search:['Search','<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>'],plan:['Plan','<rect x="4" y="5" width="16" height="15" rx="4"/><path d="M4 10h16M8 3v4M16 3v4"/>'],
  shop:['Shop','<path d="M4 9h16l-2 11H6zM8 9l3-5M16 9l-3-5"/>'],saved:['Saved','<path d="M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11z"/>']};
@@ -93,7 +93,7 @@ $('#tabs').insertAdjacentHTML('beforeend',Object.entries(ICONS).map(([k,[l,p]])=
 function render(animate){const v=$('#view');v.innerHTML=views[S.tab]();
  if(animate){v.classList.remove('in');void v.offsetWidth;v.classList.add('in');scrollTo(0,0)}
  const i=Object.keys(ICONS).indexOf(S.tab);$('#lens').style.transform=`translateX(${i*100}%)`;
- document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===S.tab?'page':'false'));photos()}
+ document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===S.tab?'page':'false'))}
 
 let openId,people=2;
 function sheet(html){$('#sheet').innerHTML=`<div class="bar"><button class="glass" data-act="close" aria-label="Close">×</button></div>`+html;document.body.classList.add('open');$('#sheet').scrollTop=0}
@@ -110,31 +110,62 @@ function detail(id){const r=rec(id);if(!r)return;const keep=openId===id?$('#shee
  <button class="big alt" data-act="today">Cook this today</button>
  <label class="big alt">Use my own photo<input type="file" accept="image/*" id="photo" hidden></label>
  ${S.mine.some(x=>x.id===id)?'<button class="big alt" data-act="delete">Delete this dish</button>':''}`);
- $('#sheet').scrollTop=keep;photos()}
+ $('#sheet').scrollTop=keep}
 
-function pick(i,s){sheet(`<h1 style="padding-top:70px">Choose a dish</h1><div class="panel" style="margin-top:14px">${pool(s).map(r=>`<button class="row" data-pick="${i}:${s}:${r.id}">${pic(r)}<span class="grow"><h3>${esc(r.name)}</h3><span class="meta">${rp(costOf(amounts(r)))}</span></span></button>`).join('')}</div>`);photos()}
+function pick(i,s){sheet(`<h1 style="padding-top:70px">Choose a dish</h1><div class="panel" style="margin-top:14px">${pool(s).map(r=>`<button class="row" data-pick="${i}:${s}:${r.id}">${pic(r)}<span class="grow"><h3>${esc(r.name)}</h3><span class="meta">${rp(costOf(amounts(r)))}</span></span></button>`).join('')}</div>`)}
 
-const prompt_=name=>`Give me a halal Indonesian recipe for "${name}" for 2 people. Reply with only JSON in this shape: {"name":"","type":"protein, vegetable or snack","minutes":30,"ingredients":{"key":amount},"steps":[""]}. Use only these ingredient keys, amounts in grams except the ones marked pcs: ${Object.entries(ING).map(([k,i])=>k+' ('+i[0]+(i[2]==='pc'?', pcs':'')+')').join(', ')}.`;
-function addSheet(){sheet(`<h1 style="padding-top:70px">Add a dish</h1><p class="sub">1. Copy the request and send it to Claude.<br>2. Paste Claude’s reply below.</p>
- <input class="box" id="dish" value="${esc(S.q)}" placeholder="Dish name" aria-label="Dish name">
- <button class="big alt" data-act="ask">Copy request for Claude</button>
+const prompt_=name=>`Give me a halal Indonesian recipe for "${name}" for 2 people. If the dish is normally not halal, use a halal substitute and say so in "english". Reply with only JSON: {"name":"","english":"short English description","type":"protein, vegetable or snack","soup":false,"fritter":false,"breakfast":false,"includes_rice":false,"minutes":30,"ingredients":[{"key":"","name":"","aisle":"Protein, Vegetables, Spices or Pantry","unit":"g or pcs","amount":0,"price":0,"protein":0}],"steps":[""]}. "price" is the Bandung market price in rupiah per kg (unit g) or per piece (unit pcs). "protein" is grams per 100 g or per piece. When an ingredient is in this list, use its key and unit; otherwise leave key empty: ${Object.entries(ING).filter(([k])=>!S.extra[k]).map(([k,i])=>k+' ('+i[0]+(i[2]==='pc'?', pcs':', g')+')').join(', ')}.`;
+
+function addRecipe(text){const j=JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1));
+ const ing={},extra={};
+ for(const x of j.ingredients){const q=+x.amount;if(!(q>0))continue;
+  let k=x.key;if(!ING[k]||S.extra[k]){const name=String(x.name||x.key||'').trim();if(!name)continue;
+   k='x_'+name.toLowerCase().replace(/[^a-z0-9]+/g,'_');
+   if(!ING[k])extra[k]=[esc(name),['Protein','Vegetables','Spices','Pantry'].includes(x.aisle)?x.aisle:'Pantry',/^pc/i.test(x.unit)?'pc':'g',Math.max(0,+x.price||0),Math.max(0,+x.protein||0)]}
+  ing[k]=(ing[k]||0)+q}
+ if(!j.name||!Object.keys(ing).length||!Array.isArray(j.steps))throw new Error('incomplete');
+ Object.assign(S.extra,extra);Object.assign(ING,extra);
+ const r={id:'my'+Date.now(),name:String(j.name),en:String(j.english||'Added by you'),type:/^v/i.test(j.type)?'v':/^s/i.test(j.type)?'s':'p',mins:+j.minutes||30,
+  tags:[j.soup&&'soup',j.fritter&&'fritter',j.breakfast&&'b',j.includes_rice&&'rice'].filter(Boolean),ing,steps:j.steps.map(String)};
+ S.mine.push(r);if(!(save('extra',S.extra)&&save('mine',S.mine)))return;
+ S.q='';close();render();people=2;detail(r.id);toast('Recipe added')}
+
+/* Google Gemini API, called straight from the phone with your own free key */
+const MODELS=['gemini-3.8-flash','gemini-3.5-flash-lite'];
+async function generate(name){if(S.busy)return;if(!S.key)return keySheet(name);
+ S.busy=name;sheet(`<h1 style="padding-top:80px">Writing ${esc(name)}…</h1><p class="sub">This can take a few seconds.</p>`);
+ let why='No internet connection. Try again when you are online.';
+ for(const m of MODELS){try{
+  const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.key},
+   body:JSON.stringify({contents:[{parts:[{text:prompt_(name)}]}],generationConfig:{responseMimeType:'application/json'}})});
+  const j=await res.json();
+  if(!res.ok){why=res.status===429?'The free limit is used up for now. Try again later.':j.error?.message||'The recipe service refused the request.';continue}
+  addRecipe(j.candidates[0].content.parts.map(p=>p.text||'').join(''));S.busy='';return
+ }catch(e){if(!(e instanceof TypeError&&/fetch|network|load/i.test(e.message)))why='The reply was incomplete. Try again.'}}
+ S.busy='';sheet(`<h1 style="padding-top:80px">No recipe yet</h1><p class="sub">${esc(why)}</p><button class="big" data-make="${esc(name)}">Try again</button><button class="big alt" data-manual="${esc(name)}">Get it from the Claude app instead</button><button class="big alt" data-act="settings">Check my key</button>`)}
+
+function keySheet(name){sheet(`<h1 style="padding-top:80px">Turn on all dishes</h1><p class="sub">New recipes are written by Google’s Gemini. It needs a free key, set up once.</p>
+ <div class="panel" style="margin-top:16px"><ol><li>Open Google AI Studio and sign in.</li><li>Tap <b>Get API key</b> and create one.</li><li>Paste it here.</li></ol></div>
+ <a class="big alt" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Open Google AI Studio</a>
+ <input class="box" id="key" type="password" autocomplete="off" placeholder="Paste your key" aria-label="API key" style="margin-top:14px">
+ <button class="big" data-keysave="${esc(name)}">Save key and get recipe</button>
+ <p class="meta" style="margin-top:12px">The key stays on this phone. On the free plan, Google may use what you send to improve its products.</p>
+ <button class="big alt" data-manual="${esc(name)}">Use the Claude app instead</button>`)}
+
+function addSheet(name){sheet(`<h1 style="padding-top:80px">Add ${esc(name)}</h1><p class="sub">1. Copy the request and send it to Claude.<br>2. Paste Claude’s reply below.</p>
+ <button class="big alt" data-copyreq="${esc(name)}">Copy request</button>
  <textarea class="box" id="json" rows="8" placeholder="Paste the reply here" aria-label="Recipe reply" style="margin-top:14px"></textarea>
- <button class="big" data-act="import">Add dish</button>`)}
-function importDish(){try{const t=$('#json').value,j=JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));
- const ing={};for(const[k,q]of Object.entries(j.ingredients))if(ING[k]&&+q>0)ing[k]=+q;
- if(!j.name||!Object.keys(ing).length||!Array.isArray(j.steps))throw 0;
- const r={id:'my'+Date.now(),name:String(j.name),en:'Added by you',type:/^v/i.test(j.type)?'v':/^s/i.test(j.type)?'s':'p',mins:+j.minutes||30,tags:[],w:['id:'+j.name],ing,steps:j.steps.map(String)};
- S.mine.push(r);if(save('mine',S.mine)){S.q='';close();render();detail(r.id);toast('Dish added')}}
- catch(e){toast('That reply could not be read. Paste the whole reply.')}}
+ <button class="big" data-act="import">Add recipe</button>`)}
+function importDish(){try{addRecipe($('#json').value)}catch(e){toast('That reply could not be read. Paste the whole reply.')}}
 
-function settings(){sheet(`<h1 style="padding-top:70px">Budget and prices</h1><h2>Daily budget (Rp)</h2><input class="box" type="number" inputmode="numeric" id="budget" value="${S.budget}" aria-label="Daily budget">
- <h2>Prices</h2><p class="sub">Estimates per kg or per piece. Change them to what your market charges.</p><div class="panel" style="margin-top:10px">${Object.entries(ING).map(([k,i])=>`<div class="row line"><span>${i[0]} <span class="meta">/${i[2]==='g'?'kg':'pc'}</span></span><input class="box" style="width:120px;margin:0" type="number" inputmode="numeric" data-price="${k}" value="${price(k)}" aria-label="Price of ${i[0]}"></div>`).join('')}</div>`)}
+function settings(){sheet(`<h1 style="padding-top:80px">Settings</h1><h2>Daily budget (Rp)</h2><input class="box" type="number" inputmode="numeric" id="budget" value="${S.budget}" aria-label="Daily budget">
+ <h2>Recipe key</h2><input class="box" id="keyset" type="password" autocomplete="off" value="${esc(S.key)}" placeholder="Gemini API key" aria-label="API key">
+ <h2>Prices</h2><p class="sub">Estimates per kg or per piece. Change them to what your market charges.</p><div class="panel" style="margin-top:12px">${Object.entries(ING).map(([k,i])=>`<div class="row line"><span>${i[0]} <span class="meta">/${i[2]==='g'?'kg':'pc'}</span></span><input class="box" style="width:120px;margin:0;flex:none" type="number" inputmode="numeric" data-price="${k}" value="${price(k)}" aria-label="Price of ${i[0]}"></div>`).join('')}</div>`)}
 
 let tm;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tm);tm=setTimeout(()=>t.classList.remove('on'),2600)}
 const copy=(text,msg)=>navigator.clipboard.writeText(text).then(()=>toast(msg),()=>toast('Copying was blocked by the browser'));
 
-const acts={close,add:addSheet,settings,import:importDish,
- ask:()=>copy(prompt_($('#dish').value||'a dish'),'Copied. Now paste it to Claude.'),
+const acts={close,settings,import:importDish,
  make:()=>{makePlan(S.days);render(true);toast('Your meals are planned')},
  save:()=>{const on=S.saved.includes(openId);S.saved=on?S.saved.filter(x=>x!==openId):[...S.saved,openId];save('saved',S.saved);detail(openId);render();toast(on?'Removed':'Saved to your recipe box')},
  today:()=>{const r=rec(openId);if(!S.plan.length)S.plan=[{}];const d=S.plan[0];
@@ -146,6 +177,10 @@ const acts={close,add:addSheet,settings,import:importDish,
 
 document.addEventListener('click',e=>{if(e.target.id==='scrim')return close();const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.tab){S.tab=d.tab;render(true)}
+ else if(d.make)generate(d.make);
+ else if(d.manual)addSheet(d.manual);
+ else if(d.copyreq)copy(prompt_(d.copyreq),'Copied. Now paste it to Claude.');
+ else if(d.keysave){const k=$('#key').value.trim();if(!k)return toast('Paste your key first');S.key=k;save('key',k);generate(d.keysave)}
  else if(d.open){people=2;detail(d.open)}
  else if(d.f){S.f=d.f;render()}
  else if(d.days){S.days=+d.days;save('days',S.days);makePlan(S.days);render()}
@@ -153,8 +188,10 @@ document.addEventListener('click',e=>{if(e.target.id==='scrim')return close();co
  else if(d.swap)pick(...d.swap.split(':'));
  else if(d.pick){const[i,s,id]=d.pick.split(':');S.plan[i][s]=id;save('plan',S.plan);close();render()}
  else if(d.act)acts[d.act]()});
-document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;$('#res').innerHTML=results();photos()}});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;$('#res').innerHTML=results()}});
 document.addEventListener('change',e=>{const t=e.target;
+ if(t.id==='keyset'){S.key=t.value.trim();save('key',S.key);toast('Key saved')}
+ if(t.id==='sort'){S.sort=t.value;save('sort',S.sort);$('#res').innerHTML=results()}
  if(t.id==='boost'){S.boost=t.checked;save('boost',S.boost);render()}
  if(t.dataset.bought){S.bought[t.dataset.bought]=t.checked;save('bought',S.bought)}
  if(t.id==='budget'&&+t.value>0){S.budget=+t.value;save('budget',S.budget);render()}

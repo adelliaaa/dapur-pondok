@@ -1,2 +1,2 @@
-{"name":"Dapur Pondok","short_name":"Dapur Pondok","start_url":"./","display":"standalone","background_color":"#e4ece6","theme_color":"#cfe0d4",
+{"name":"Dapur Pondok","short_name":"Dapur Pondok","start_url":"./","display":"standalone","background_color":"#f8f7fc","theme_color":"#f8f7fc",
 "icons":[{"src":"icon-180.png","sizes":"180x180","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"}]}
